@@ -1,50 +1,28 @@
-ADB Idea
-========
+# ADB Idea
 
-A plugin for Android Studio and Intellij IDEA that speeds up your day to day android development.
+ADB shortcuts for Android Studio, including support for projects opened from the Flutter root. This is a fork of [ADB Idea by Philippe Breault](https://github.com/pbreault/adb-idea).
 
-The following commands are provided:
+**[Download the preview ZIP](https://github.com/erliangv/adb-idea/releases/download/v1.6.20.20261216/ADB-Idea-5f23a72.zip)** · [Release notes](https://github.com/erliangv/adb-idea/releases/tag/v1.6.20.20261216)
 
-* Uninstall App
-* Kill App
-* Start App
-* Restart App
-* Clear App Data
-* Clear App Data and Restart
+## Install
 
-Usage
-=====
+1. In Android Studio, open **Settings → Plugins** and choose **Install Plugin from Disk** from the gear menu.
+2. Select the downloaded ZIP without extracting it. Restart the IDE if prompted.
 
-Quick Operations Popup
------------------
+This build keeps the original plugin ID, so it replaces an existing ADB Idea installation. The JetBrains Marketplace listing belongs to the upstream project and does not distribute this fork. This preview was tested with Android Studio 2026.3.1 RC 1.
 
-The number on the left is a shortcut that will stay the same for your muscle memory pleasure.
+## Use
 
-* Mac OSX: Ctrl+Shift+A
-* Windows/Linux: Ctrl+Alt+Shift+A
+- **Quick Operations Popup:** Ctrl+Shift+A on macOS; Ctrl+Alt+Shift+A on Windows/Linux.
+- **Tools → Android → ADB Idea**, or search for `ADB` in **Find Actions**.
 
-![Logo](website/adb_operations_popup.png)
+Use the menu to start, stop, restart, uninstall, or clear data for the selected app, and to manage its permissions. This fork also fixes the uninstall action on Android Studio 2026.3.1 and adds shortcuts to navigate to the resumed Android Activity and open the device's Developer Options.
 
-Find Actions
------------------
-Each command is prefixed by "ADB", so you can quickly filter through adb commands using the "[Find Actions](http://www.jetbrains.com/idea/webhelp/navigating-to-action.html)" shortcut.
+### Flutter projects
 
-![Logo](website/find_actions.png)
+Open the Flutter project root normally; you don't need to open `android/` as a separate project. The plugin uses the app ID from the Android model, a built variant, or an unambiguous Gradle declaration. If it can't determine a single app ID, it asks you to choose or enter one.
 
-The Menu Way
-------------
-You can find every command in the following menu:
-`Tools->Android->ADB Idea`
-
-
-Installation
-========
-
-Download and install *ADB Idea* directly from Intellij / Android Studio:
-`Preferences/Settings->Plugins->Browse Repositories`
-
-Alternatively, you can [download the plugin](http://plugins.jetbrains.com/plugin/7380?pr=idea) from the jetbrains plugin site and install it manually in:
-`Preferences/Settings->Plugins->Install plugin from disk`
+Starting an app that is already installed on the device does not require a local APK. Device-only actions, such as opening Developer Options, don't require an app ID.
 
 License
 =======
