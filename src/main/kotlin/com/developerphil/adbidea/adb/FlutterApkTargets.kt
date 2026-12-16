@@ -12,6 +12,8 @@ internal data class FlutterApkTarget(val applicationId: String, val variant: Str
 }
 
 private val applicationIdPattern = Regex("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+")
+internal fun isAndroidApplicationId(value: String): Boolean = applicationIdPattern.matches(value)
+
 private val variantPattern = Regex("[A-Za-z0-9_]+")
 
 internal fun isFlutterAndroidRoot(root: Path): Boolean =
@@ -40,7 +42,7 @@ private fun readFlutterApkTarget(metadata: Path): FlutterApkTarget? = runCatchin
     if (Files.size(metadata) > 128_000) return null
     val json = Files.newBufferedReader(metadata).use { JsonParser.parseReader(it).asJsonObject }
     if (json.getAsJsonObject("artifactType").string("type") != "APK") return null
-    val id = json.string("applicationId")?.takeIf(applicationIdPattern::matches) ?: return null
+    val id = json.string("applicationId")?.takeIf(::isAndroidApplicationId) ?: return null
     val variant = json.string("variantName")?.takeIf(variantPattern::matches) ?: return null
     val apkExists = json.getAsJsonArray("elements").any { element ->
         val name = element.asJsonObject.string("outputFile")
@@ -52,3 +54,28 @@ private fun readFlutterApkTarget(metadata: Path): FlutterApkTarget? = runCatchin
 
 private fun JsonObject.string(key: String): String? =
     get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+
+internal fun flutterApplicationIdHint(root: Path): String? {
+    val scripts = listOf("android/app/build.gradle", "android/app/build.gradle.kts")
+        .map(root::resolve)
+        .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
+    val script = scripts.singleOrNull() ?: return null
+    return runCatching {
+        if (Files.size(script) > 128_000) null else literalFlutterApplicationId(Files.readString(script))
+    }.getOrNull()
+}
+
+// Only prefill a literal; Gradle's resolved model and APK metadata always win.
+// Do not infer a variant from source when Gradle can change the package.
+internal fun literalFlutterApplicationId(source: String): String? {
+    if (source.contains("\"\"\"") || source.contains("'''")) return null
+    val content = source.replace(Regex("/\\*[\\s\\S]*?\\*/"), "")
+        .lineSequence().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+    if (Regex("\\b(productFlavors|applicationIdSuffix|androidComponents|applicationVariants)\\b").containsMatchIn(content)) {
+        return null
+    }
+    if (Regex("\\bapplicationId\\b").findAll(content).count() != 1) return null
+    if (!Regex("\\bdefaultConfig\\s*\\{").containsMatchIn(content)) return null
+    val literal = Regex("""(?m)^\s*applicationId\s*(?:=\s*)?(["'])([A-Za-z][\w.]*)\1\s*(?:;\s*)?(?://.*)?$""")
+    return literal.find(content)?.groupValues?.get(2)?.takeIf(::isAndroidApplicationId)
+}

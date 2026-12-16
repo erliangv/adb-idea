@@ -29,26 +29,36 @@ object AdbFacade {
     fun clearDataAndRestartWithDebugger(project: Project) =
         executeOnDevice(project, ClearDataAndRestartWithDebuggerCommand())
 
-    fun enableWifi(project: Project) = executeOnDevice(project, ToggleSvcCommand(WIFI, true))
-    fun disableWifi(project: Project) = executeOnDevice(project, ToggleSvcCommand(WIFI, false))
-    fun enableMobile(project: Project) = executeOnDevice(project, ToggleSvcCommand(MOBILE, true))
-    fun disableMobile(project: Project) = executeOnDevice(project, ToggleSvcCommand(MOBILE, false))
+    fun enableWifi(project: Project) = executeOnDevice(project, ToggleSvcCommand(WIFI, true), needsApp = false)
+    fun disableWifi(project: Project) = executeOnDevice(project, ToggleSvcCommand(WIFI, false), needsApp = false)
+    fun enableMobile(project: Project) = executeOnDevice(project, ToggleSvcCommand(MOBILE, true), needsApp = false)
+    fun disableMobile(project: Project) = executeOnDevice(project, ToggleSvcCommand(MOBILE, false), needsApp = false)
 
     fun navigateToResumedActivity(project: Project) = executeOnDevice(project, NavigateToResumedActivityCommand())
 
-    fun openDeveloperOptions(project: Project) = executeOnDevice(project, OpenDeveloperOptionsCommand())
+    fun openDeveloperOptions(project: Project) = executeOnDevice(project, OpenDeveloperOptionsCommand(), needsApp = false)
 
-    private fun executeOnDevice(project: Project, runnable: Command) {
-        if (AdbUtil.isGradleSyncInProgress(project)) {
+    private fun executeOnDevice(project: Project, runnable: Command, needsApp: Boolean = true) {
+        if (needsApp && AdbUtil.isGradleSyncInProgress(project)) {
             NotificationHelper.error("Gradle sync is in progress")
             return
         }
 
         val objectGraph = project.getService(ObjectGraph::class.java)
-        when (val result = objectGraph.deviceResultFetcher.fetch()) {
+        when (val result = objectGraph.deviceResultFetcher.fetch(needsApp)) {
             is SuccessfulDeviceResult -> {
                 result.devices.forEach { device ->
                     EXECUTOR.submit {
+                        if (needsApp && result.facet == null) {
+                            val found = runCatching { AdbUtil.isAppInstalled(device, result.packageName) }
+                            if (found.getOrNull() != true) {
+                                NotificationHelper.error(
+                                    if (found.isFailure) "Could not verify the installed Flutter app on the selected device."
+                                    else "The selected Flutter app is not installed on the device."
+                                )
+                                return@submit
+                            }
+                        }
                         runnable.run(
                             CommandContext(
                                 project = project,

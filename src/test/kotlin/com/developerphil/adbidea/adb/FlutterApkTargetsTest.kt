@@ -3,6 +3,8 @@ package com.developerphil.adbidea.adb
 import com.developerphil.adbidea.adb.command.launcherActivityFromOutput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -47,6 +49,30 @@ class FlutterApkTargetsTest {
         assertEquals(".MainActivity", launcherActivityFromOutput(listOf("priority=0", "$app/.MainActivity"), app))
         assertNull(launcherActivityFromOutput(listOf("com.example.other/.Launcher", "No activity found"), app))
         assertNull(launcherActivityFromOutput(listOf("$app/.MainActivity bad"), app))
+    }
+
+    @Test fun aManuallyEnteredIdMustBeValidAndMatchAnInstalledPackageExactly() {
+        val app = "com.example.app"
+        assertTrue(isAndroidApplicationId(app))
+        assertFalse(isAndroidApplicationId("com.example.app; unexpected"))
+        assertFalse(hasExactInstalledPackage(listOf("package:com.example.app.debug"), app))
+        assertTrue(hasExactInstalledPackage(listOf("package:com.example.app.debug", "package:$app"), app))
+    }
+
+    @Test fun sourceCanPrefillALiteralButDoesNotGuessFlavorsOrDynamicIds() {
+        val plain = """
+            android {
+              defaultConfig {
+                applicationId = "com.example.app"
+              }
+            }
+        """.trimIndent()
+        assertEquals("com.example.app", literalFlutterApplicationId(plain))
+        assertEquals("com.example.app", literalFlutterApplicationId(plain.replace("= ", "")))
+        assertNull(literalFlutterApplicationId(plain + "\nproductFlavors {}"))
+        assertNull(literalFlutterApplicationId(plain + "\napplicationIdSuffix '.debug'"))
+        assertNull(literalFlutterApplicationId(plain.replace("\"com.example.app\"", "providers.gradleProperty(\"appId\")")))
+        assertNull(literalFlutterApplicationId(plain.replace("applicationId =", "// applicationId =")))
     }
 
     private fun flutterRoot(): Path {

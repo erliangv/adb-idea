@@ -28,7 +28,7 @@ class DeviceResultFetcher(
     private val bridge: Bridge
 ) {
 
-    fun fetch(): DeviceResult? {
+    fun fetch(needsApp: Boolean = true): DeviceResult? {
         val facets = ProjectFacetManager.getInstance(project).getFacets(AndroidFacet.ID)
         val appFacets = getAppFacets(facets)
         val facet = when {
@@ -48,30 +48,48 @@ class DeviceResultFetcher(
                 else -> showDeviceChooserDialog(facet, nativePackage)
             }
         }
-        return fetchFlutterTarget()
+        return if (needsApp) fetchFlutterTarget() else fetchDeviceOnly()
     }
 
     private fun fetchFlutterTarget(): DeviceResult {
         val root = project.basePath?.let(Path::of) ?: return DeviceNotFound
         if (!isFlutterAndroidRoot(root)) return DeviceNotFound
         val targets = findFlutterApkTargets(root)
-        if (targets.isEmpty()) {
-            return unavailable("No Flutter Android APK found. Build or run the intended variant, then try again.")
-        }
         if (!bridge.isReady()) return unavailable("No Android SDK configured")
         val devices = bridge.connectedDevices().filter { it.isOnline }
         if (devices.isEmpty()) return DeviceNotFound
 
-        // Always show the exact Android variant and ID in fallback mode. Never
-        // guess whether a debug suffix, flavor, or another output is intended.
-        val targetIndex = choose("Select the Flutter app for this ADB action", targets.map { it.toString() })
-        val target = targets.getOrNull(targetIndex) ?: return DeviceResult.Cancelled
-        val device = if (devices.size == 1) devices.single() else {
-            val deviceIndex = choose("Select the device", devices.map { "${it.name} (${it.serialNumber})" })
-            devices.getOrNull(deviceIndex) ?: return DeviceResult.Cancelled
+        // The resolved model wins above. A single built application ID (even if
+        // debug and release share it) or an unambiguous literal needs no dialog.
+        val distinctIds = targets.map { it.applicationId }.distinct()
+        val appId = when {
+            distinctIds.size == 1 -> distinctIds.single()
+            distinctIds.size > 1 -> {
+                val index = choose("Select the Flutter app for this ADB action", targets.map { it.toString() })
+                targets.getOrNull(index)?.applicationId ?: return DeviceResult.Cancelled
+            }
+            else -> flutterApplicationIdHint(root) ?: Messages.showInputDialog(
+                project,
+                "Enter the exact application ID of the Flutter app already installed on the device.",
+                "ADB Idea: Flutter App", null
+            )?.trim() ?: return DeviceResult.Cancelled
         }
-        return SuccessfulDeviceResult(listOf(device), null, target.applicationId)
+        if (!isAndroidApplicationId(appId)) return unavailable("Enter a valid Android application ID.")
+        val device = pickDevice(devices) ?: return DeviceResult.Cancelled
+        return SuccessfulDeviceResult(listOf(device), null, appId)
     }
+
+    private fun fetchDeviceOnly(): DeviceResult {
+        if (!bridge.isReady()) return unavailable("No Android SDK configured")
+        val devices = bridge.connectedDevices().filter { it.isOnline }
+        if (devices.isEmpty()) return DeviceNotFound
+        val device = pickDevice(devices) ?: return DeviceResult.Cancelled
+        return SuccessfulDeviceResult(listOf(device), null, "")
+    }
+
+    private fun pickDevice(devices: List<IDevice>): IDevice? =
+        devices.singleOrNull()
+            ?: devices.getOrNull(choose("Select the device", devices.map { "${it.name} (${it.serialNumber})" }))
 
     private fun choose(message: String, values: List<String>): Int =
         Messages.showChooseDialog(project, message, "ADB Idea", null, values.toTypedArray(), values.first())

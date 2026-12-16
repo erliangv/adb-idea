@@ -15,12 +15,9 @@ object AdbUtil {
     @Throws(TimeoutException::class, AdbCommandRejectedException::class, ShellCommandUnresponsiveException::class, IOException::class)
     fun isAppInstalled(device: IDevice, packageName: String): Boolean {
         val receiver = GenericReceiver()
-        // "pm list packages com.my.package" will return one line per package installed that corresponds to this package.
-        // if this list is empty, we know for sure that the app is not installed
+        // The package-manager filter is a substring match; confirm the exact ID.
         device.executeShellCommand("pm list packages $packageName", receiver, 15L, TimeUnit.SECONDS)
-        //TODO make sure that it is the exact package name and not a subset.
-        // e.g. if our app is called com.example but there is another app called com.example.another.app, it will match and return a false positive
-        return receiver.adbOutputLines.isNotEmpty()
+        return hasExactInstalledPackage(receiver.adbOutputLines, packageName)
     }
 
     fun isGradleSyncInProgress(project: Project): Boolean {
@@ -32,3 +29,6 @@ object AdbUtil {
         }
     }
 }
+
+internal fun hasExactInstalledPackage(lines: List<String>, packageName: String): Boolean =
+    lines.any { it.trim() == "package:$packageName" }
