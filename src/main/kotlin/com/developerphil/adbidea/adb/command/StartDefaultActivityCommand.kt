@@ -5,6 +5,7 @@ import com.android.ddmlib.MultiLineReceiver
 import com.android.tools.idea.run.activity.ActivityLocator.ActivityLocatorException
 import com.android.tools.idea.run.activity.DefaultActivityLocator
 import com.developerphil.adbidea.adb.ShellCommandsFactory.startActivity
+import com.developerphil.adbidea.adb.command.receiver.GenericReceiver
 import com.developerphil.adbidea.debugger.Debugger
 import com.developerphil.adbidea.ui.NotificationHelper.error
 import com.developerphil.adbidea.ui.NotificationHelper.info
@@ -19,7 +20,12 @@ import java.util.concurrent.TimeUnit
 class StartDefaultActivityCommand(private val withDebugger: Boolean) : Command {
     override fun run(context: CommandContext): Boolean = with(context) {
         try {
-            val activityName = getDefaultActivityName(facet, device)
+            val activityName = facet?.let { getDefaultActivityName(it, device) }
+                ?: resolveLauncherActivity(device, packageName)
+                ?: run {
+                    error("No launcher activity found for the selected app. Is it installed on the device?")
+                    return false
+                }
             val receiver = StartActivityReceiver()
             val shellCommand = startActivity(packageName, activityName, withDebugger)
             device.executeShellCommand(shellCommand, receiver, 15L, TimeUnit.SECONDS)
@@ -80,3 +86,17 @@ class StartDefaultActivityCommand(private val withDebugger: Boolean) : Command {
     }
 
 }
+private fun resolveLauncherActivity(device: IDevice, packageName: String): String? {
+    val receiver = GenericReceiver()
+    device.executeShellCommand(
+        "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER $packageName",
+        receiver, 15L, TimeUnit.SECONDS
+    )
+    return launcherActivityFromOutput(receiver.adbOutputLines, packageName)
+}
+
+internal fun launcherActivityFromOutput(lines: List<String>, packageName: String): String? =
+    lines.asReversed().asSequence().map { it.trim() }
+        .filter { it.startsWith("$packageName/") }
+        .map { it.substringAfter('/') }
+        .firstOrNull { Regex("[A-Za-z0-9_.$]+").matches(it) }

@@ -16,6 +16,8 @@ import com.intellij.openapi.module.Module
 import com.intellij.openapi.module.impl.ModuleImpl
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.ui.Messages
+import java.nio.file.Path
 import org.jetbrains.android.facet.AndroidFacet
 import org.joor.Reflect
 
@@ -28,46 +30,62 @@ class DeviceResultFetcher(
 
     fun fetch(): DeviceResult? {
         val facets = ProjectFacetManager.getInstance(project).getFacets(AndroidFacet.ID)
-        if (facets.isNotEmpty()) {
-            val facet = getFacet(facets) ?: return null
-
-            val packageName = AndroidModel.get(facet)?.applicationId ?: return null
-
-            if (!bridge.isReady()) {
-                NotificationHelper.error("No platform configured")
-                return null
-            }
-
-            val rememberedDevices = useSameDevicesHelper.getRememberedDevices()
-            if (rememberedDevices.isNotEmpty()) {
-                return SuccessfulDeviceResult(rememberedDevices, facet, packageName)
-            }
-
+        val appFacets = getAppFacets(facets)
+        val facet = when {
+            appFacets.size > 1 -> ModuleChooserDialogHelper.showDialogForFacets(project, appFacets)
+                ?: return DeviceResult.Cancelled
+            else -> appFacets.singleOrNull()
+        }
+        val nativePackage = facet?.let(AndroidModel::get)?.applicationId
+        if (facet != null && !nativePackage.isNullOrBlank()) {
+            if (!bridge.isReady()) return unavailable("No Android SDK configured")
+            val remembered = useSameDevicesHelper.getRememberedDevices()
+            if (remembered.isNotEmpty()) return SuccessfulDeviceResult(remembered, facet, nativePackage)
             val devices = bridge.connectedDevices()
-            return if (devices.size == 1) {
-                SuccessfulDeviceResult(devices, facet, packageName)
-            } else if (devices.size > 1) {
-                showDeviceChooserDialog(facet, packageName)
-            } else {
-                DeviceNotFound
+            return when (devices.size) {
+                0 -> DeviceNotFound
+                1 -> SuccessfulDeviceResult(devices, facet, nativePackage)
+                else -> showDeviceChooserDialog(facet, nativePackage)
             }
         }
-        return null
+        return fetchFlutterTarget()
     }
 
-    private fun getFacet(facets: List<AndroidFacet>): AndroidFacet? {
-        val appFacets = facets
-            .map { HolderModuleGetter(it).get() }
+    private fun fetchFlutterTarget(): DeviceResult {
+        val root = project.basePath?.let(Path::of) ?: return DeviceNotFound
+        if (!isFlutterAndroidRoot(root)) return DeviceNotFound
+        val targets = findFlutterApkTargets(root)
+        if (targets.isEmpty()) {
+            return unavailable("No Flutter Android APK found. Build or run the intended variant, then try again.")
+        }
+        if (!bridge.isReady()) return unavailable("No Android SDK configured")
+        val devices = bridge.connectedDevices().filter { it.isOnline }
+        if (devices.isEmpty()) return DeviceNotFound
+
+        // Always show the exact Android variant and ID in fallback mode. Never
+        // guess whether a debug suffix, flavor, or another output is intended.
+        val targetIndex = choose("Select the Flutter app for this ADB action", targets.map { it.toString() })
+        val target = targets.getOrNull(targetIndex) ?: return DeviceResult.Cancelled
+        val device = if (devices.size == 1) devices.single() else {
+            val deviceIndex = choose("Select the device", devices.map { "${it.name} (${it.serialNumber})" })
+            devices.getOrNull(deviceIndex) ?: return DeviceResult.Cancelled
+        }
+        return SuccessfulDeviceResult(listOf(device), null, target.applicationId)
+    }
+
+    private fun choose(message: String, values: List<String>): Int =
+        Messages.showChooseDialog(project, message, "ADB Idea", null, values.toTypedArray(), values.first())
+
+    private fun unavailable(message: String): DeviceResult {
+        NotificationHelper.error(message)
+        return DeviceResult.Cancelled
+    }
+
+    private fun getAppFacets(facets: List<AndroidFacet>): List<AndroidFacet> =
+        facets.map { HolderModuleGetter(it).get() }
             .filter { it.isAndroidApp }
             .mapNotNull { it.androidFacet }
             .distinct()
-
-        return if (appFacets.size > 1) {
-            ModuleChooserDialogHelper.showDialogForFacets(project, appFacets)
-        } else {
-            appFacets[0]
-        }
-    }
 
     // Can be removed after 242.23339
     class HolderModuleGetter(private val facet: AndroidFacet) : BackwardCompatibleGetter<Module>() {
@@ -109,7 +127,7 @@ class DeviceResultFetcher(
 sealed class DeviceResult {
     data class SuccessfulDeviceResult(
         val devices: List<IDevice>,
-        val facet: AndroidFacet,
+        val facet: AndroidFacet?,
         val packageName: String
     ) : DeviceResult()
 
