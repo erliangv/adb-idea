@@ -127,6 +127,11 @@
                     id="com.developerphil.adbidea.action.NavigateToResumedActivityAction"
                     text="ADB Navigate to Resumed Activity" />
 
+            <action class="com.developerphil.adbidea.action.OpenDeveloperOptionsAction"
+                    description="Open Developer Options on the selected device"
+                    id="com.developerphil.adbidea.action.OpenDeveloperOptionsAction"
+                    text="ADB Open Developer Options" />
+
         </group>
     </actions>
 </idea-plugin>

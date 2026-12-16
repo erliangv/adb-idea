@@ -36,6 +36,8 @@ object AdbFacade {
 
     fun navigateToResumedActivity(project: Project) = executeOnDevice(project, NavigateToResumedActivityCommand())
 
+    fun openDeveloperOptions(project: Project) = executeOnDevice(project, OpenDeveloperOptionsCommand())
+
     private fun executeOnDevice(project: Project, runnable: Command) {
         if (AdbUtil.isGradleSyncInProgress(project)) {
             NotificationHelper.error("Gradle sync is in progress")

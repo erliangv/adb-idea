@@ -26,6 +26,7 @@ class QuickListAction : QuickSwitchSchemeAction(), DumbAware {
         addAction("com.developerphil.adbidea.action.StartWithDebuggerAction", group)
         addAction("com.developerphil.adbidea.action.RestartWithDebuggerAction", group)
         addAction("com.developerphil.adbidea.action.NavigateToResumedActivityAction", group)
+        addAction("com.developerphil.adbidea.action.OpenDeveloperOptionsAction", group)
     }
 
 
